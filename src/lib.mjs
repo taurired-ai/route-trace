@@ -1,6 +1,6 @@
 // Route Trace prototype: pure logic (no DOM, no network), unit-tested in test/lib.test.mjs.
 // Probe matching, carrier families, line labels, hop geolocation fusion and path analysis.
-import { groupExits as coreGroupExits, kindOf, netOf } from './egress.js';
+import { groupExits as coreGroupExits, netOf } from './egress.js';
 
 // ---------- geometry ----------
 const R = 6371;
@@ -82,10 +82,12 @@ const fam6 = (x) => x.includes(':');
 export function groupExits(seen, geo, zh = {}) {
   const geoOf = (ip) => geo[ip] || geo[Object.keys(geo).find((x) => fam6(x) === fam6(ip) && netOf(x) === netOf(ip))] || null;
   // core groups by answer, so every answer gets an index of its own; `by` is what the page shows as "seen by".
-  const answers = [];
+  const answers = [], CLASS = ['network', 'networkWhy', 'networkType', 'companyType', 'privacy', 'isHosting', 'isMobile', 'vpn'];
   for (const { ip, by, group } of seen) {
     const g0 = geoOf(ip); if (!g0) continue;   // shown once its network is known, so it never splits off and merges back
-    answers.push({ idx: answers.length, id: String(answers.length), group: group || groupOf(by), by, ip, geo: g0, asn: g0.asn, org: g0.org });
+    const a = { idx: answers.length, id: String(answers.length), group: group || groupOf(by), by, ip, geo: g0, asn: g0.asn, org: g0.org };
+    for (const k of CLASS) if (g0[k] != null) a[k] = g0[k];
+    answers.push(a);
   }
   const byIdx = new Map(answers.map((a) => [a.idx, a]));
   const G = coreGroupExits(answers).map((e) => {
@@ -100,9 +102,11 @@ export function groupExits(seen, geo, zh = {}) {
       if (zh[a.ip]) g.zh = zh[a.ip];   // ipip.net: [国家, 省, 市, '', 运营商], best for mainland lines
     }
     g.asn = g.asn != null ? Number(g.asn) || g.asn : null;
-    const k = kindOf(g);
-    g.kind = k.kind;
-    g.proxy = k.kind === 'proxy' || TRANSIT_ASN.has(+g.asn);
+    g.kind = e.kind || 'unknown';
+    g.why = e.why || '';
+    g.network = e.network || 'unknown';
+    g.evidence = e.evidence || [];
+    g.proxy = g.kind === 'proxy' || TRANSIT_ASN.has(+g.asn);
     g.ip = g.ips.find((x) => !fam6(x)) || g.ips[0];
     g.eyeball = !g.proxy;
     if (g.city && !CITY_ZH[g.city] && CITY_ZH[g.region]) g.city = g.region;
